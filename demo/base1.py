@@ -30,7 +30,7 @@ llm2 = ChatOpenAI(
     base_url="https://open.bigmodel.cn/api/paas/v4",
 )
 
-tools2 = [get_weather_real]
+tools2 = [get_weather_fake]
 
 system_prompt = SystemMessage(content="你是一个天气助手")
 
