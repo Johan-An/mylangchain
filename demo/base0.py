@@ -1,60 +1,85 @@
 import os
+import sys
 from dotenv import load_dotenv
-from tools.get_weather import get_weather_fake, get_weather_real
 from langchain_openai import ChatOpenAI
-from langchain.messages import HumanMessage, SystemMessage
+from langchain_core.messages import (
+    HumanMessage,
+    SystemMessage,
+    ToolMessage
+)
+from pathlib import Path
 
+# ✅ 修复：正确导入消息类
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from tools.get_weather import get_weather_fake
+
+# 加载环境变量
 load_dotenv()
 
-
-# ============================================
-# 手动工具调用 (bind_tools)
-# ============================================
-print("=" * 60)
-print("手动工具调用 (bind_tools)")
-print("=" * 60)
-
-def base0():
+def main():
+    # ---------------------
+    # 1. 初始化模型
+    # ---------------------
     llm = ChatOpenAI(
-        model="glm-4",
-        temperature=0.7,
+        model="glm-4-flash",  # 免费版，效果一样
+        temperature=0.3,      # 工具调用建议低温度
         api_key=os.getenv("ZHIPUAI_API_KEY"),
-        base_url="https://open.bigmodel.cn/api/paas/v4",
+        base_url="https://open.bigmodel.cn/api/paas/v4/",
     )
 
+    # ---------------------
+    # 2. 绑定工具
+    # ---------------------
     tools = [get_weather_fake]
-    tools_map = {tool.name: tool for tool in tools}
-    model_with_tools = llm.bind_tools(tools)
+    tool_map = {tool.name: tool for tool in tools}
+    llm_with_tools = llm.bind_tools(tools)
 
-    system_msg = SystemMessage(content="你是一个天气助手")
-    human_msg = HumanMessage(content="北京")
+    # ---------------------
+    # 3. 构造消息
+    # ---------------------
+    messages = [
+        SystemMessage(content="你是一个专业的天气助手，只回答天气信息"),
+        HumanMessage(content="北京")
+    ]
 
-    messages = [system_msg, human_msg]
-    response = model_with_tools.invoke(messages)
-    
-    # print("第一次响应:", response)
-    # print("工具调用:", response.tool_calls)
-
-    if response.tool_calls:
-        for tool_call in response.tool_calls:
-            tool_name = tool_call["name"]
-            tool_args = tool_call["args"]
-            tool_id = tool_call["id"]
-            
-            # print(f"\n执行工具: {tool_name}")
-            # print(f"参数: {tool_args}")
-            
-            tool_result = tools_map[tool_name].invoke(tool_args)
-            # print(f"工具结果: {tool_result}")
-            
-            from langchain_core.messages import ToolMessage
-            messages.append(response)
-            messages.append(ToolMessage(content=tool_result, tool_call_id=tool_id))
+    # ---------------------
+    # 4. 手动工具调用循环（支持多轮调用）
+    # ---------------------
+    max_iter = 3  # 最多调用3次工具
+    response = None
+    for _ in range(max_iter):
+        response = llm_with_tools.invoke(messages)
         
-        final_response = model_with_tools.invoke(messages)
-        print("\n最终响应:", final_response.content)
+        # 如果没有工具调用，结束循环
+        if not response.tool_calls:
+            break
+
+        # 打印日志
+        print(f"\n🤖 模型需要调用工具: {response.tool_calls}")
+
+        # 处理工具调用
+        messages.append(response)
+        for tool_call in response.tool_calls:
+            tool = tool_map[tool_call["name"]]
+            result = tool.invoke(tool_call["args"])
+            
+            # 把工具结果加入消息
+            messages.append(ToolMessage(
+                content=result,
+                tool_call_id=tool_call["id"]
+            ))
+
+    # ---------------------
+    # 5. 输出最终结果
+    # ---------------------
+    if response:
+        print("\n✅ 最终回答：", response.content)
     else:
-        print("\n模型直接回复:", response.content)
+        print("\n❌ 模型没有调用工具，无法回答问题")
 
-base0()
-
+if __name__ == "__main__":
+    print("=" * 60)
+    print("手动工具调用 (bind_tools) 优化版")
+    print("=" * 60)
+    main()
